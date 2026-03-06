@@ -1,89 +1,71 @@
 import java.util.*;
 
-class DNSEntry {
-    String domain;
-    String ip;
-    long expiry;
+class PlagiarismDetector {
+    private int n;
+    private HashMap<String, Set<String>> index = new HashMap<>();
+    private HashMap<String, List<String>> docNgrams = new HashMap<>();
 
-    DNSEntry(String d, String i, long ttl) {
-        domain = d;
-        ip = i;
-        expiry = System.currentTimeMillis() + ttl * 1000;
+    PlagiarismDetector(int n) {
+        this.n = n;
     }
-}
 
-class DNSCache {
-    private int capacity;
-    private LinkedHashMap<String, DNSEntry> cache;
-    private int hits = 0;
-    private int misses = 0;
-
-    DNSCache(int capacity) {
-        this.capacity = capacity;
-        cache = new LinkedHashMap<String, DNSEntry>(capacity, 0.75f, true) {
-            protected boolean removeEldestEntry(Map.Entry<String, DNSEntry> e) {
-                return size() > DNSCache.this.capacity;
+    private List<String> generateNgrams(String text) {
+        String[] words = text.toLowerCase().split("\\s+");
+        List<String> grams = new ArrayList<>();
+        for (int i = 0; i <= words.length - n; i++) {
+            StringBuilder sb = new StringBuilder();
+            for (int j = 0; j < n; j++) {
+                sb.append(words[i + j]);
+                if (j < n - 1) sb.append(" ");
             }
-        };
-        startCleaner();
-    }
-
-    public synchronized String resolve(String domain) {
-        long start = System.nanoTime();
-        DNSEntry e = cache.get(domain);
-
-        if (e != null && e.expiry > System.currentTimeMillis()) {
-            hits++;
-            return "Cache HIT → " + e.ip + " (retrieved in " + ((System.nanoTime() - start) / 1000000.0) + "ms)";
+            grams.add(sb.toString());
         }
+        return grams;
+    }
 
-        if (e != null && e.expiry <= System.currentTimeMillis()) {
-            cache.remove(domain);
+    public void addDocument(String docId, String text) {
+        List<String> grams = generateNgrams(text);
+        docNgrams.put(docId, grams);
+        for (String g : grams) {
+            index.putIfAbsent(g, new HashSet<>());
+            index.get(g).add(docId);
         }
-
-        misses++;
-        String ip = queryUpstream(domain);
-        cache.put(domain, new DNSEntry(domain, ip, 300));
-        return "Cache MISS → Query upstream → " + ip + " (TTL: 300s)";
     }
 
-    private String queryUpstream(String domain) {
-        Random r = new Random();
-        return "172.217.14." + (200 + r.nextInt(20));
-    }
+    public void analyzeDocument(String docId, String text) {
+        List<String> grams = generateNgrams(text);
+        System.out.println("Extracted " + grams.size() + " n-grams");
 
-    public String getCacheStats() {
-        int total = hits + misses;
-        double hitRate = total == 0 ? 0 : (hits * 100.0 / total);
-        return "Hit Rate: " + hitRate + "%";
-    }
+        HashMap<String, Integer> matchCount = new HashMap<>();
 
-    private void startCleaner() {
-        Thread t = new Thread(() -> {
-            while (true) {
-                try { Thread.sleep(5000); } catch (Exception e) {}
-                synchronized (this) {
-                    long now = System.currentTimeMillis();
-                    Iterator<Map.Entry<String, DNSEntry>> it = cache.entrySet().iterator();
-                    while (it.hasNext()) {
-                        if (it.next().getValue().expiry <= now) it.remove();
+        for (String g : grams) {
+            if (index.containsKey(g)) {
+                for (String d : index.get(g)) {
+                    if (!d.equals(docId)) {
+                        matchCount.put(d, matchCount.getOrDefault(d, 0) + 1);
                     }
                 }
             }
-        });
-        t.setDaemon(true);
-        t.start();
+        }
+
+        for (String d : matchCount.keySet()) {
+            int matches = matchCount.get(d);
+            double sim = (matches * 100.0) / grams.size();
+            System.out.println("Found " + matches + " matching n-grams with \"" + d + "\"");
+            System.out.println("Similarity: " + sim + "%");
+        }
     }
 
-    public static void main(String[] args) throws Exception {
-        DNSCache dns = new DNSCache(5);
+    public static void main(String[] args) {
+        PlagiarismDetector p = new PlagiarismDetector(5);
 
-        System.out.println(dns.resolve("google.com"));
-        System.out.println(dns.resolve("google.com"));
+        String essay1 = "this is a sample essay written by a student for plagiarism detection testing system";
+        String essay2 = "this is a sample essay written by a student for plagiarism detection testing system with some extra words";
+        String essay3 = "completely different content that does not match the other essays in this database";
 
-        Thread.sleep(301000);
+        p.addDocument("essay_089.txt", essay1);
+        p.addDocument("essay_092.txt", essay2);
 
-        System.out.println(dns.resolve("google.com"));
-        System.out.println(dns.getCacheStats());
+        p.analyzeDocument("essay_123.txt", essay1);
     }
 }
