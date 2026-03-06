@@ -1,42 +1,89 @@
 import java.util.*;
 
-class InventorySystem {
-    private HashMap<String, Integer> stock = new HashMap<>();
-    private HashMap<String, LinkedHashMap<Integer, Integer>> waitingList = new HashMap<>();
+class DNSEntry {
+    String domain;
+    String ip;
+    long expiry;
 
-    public void addProduct(String productId, int count) {
-        stock.put(productId, count);
-        waitingList.put(productId, new LinkedHashMap<>());
+    DNSEntry(String d, String i, long ttl) {
+        domain = d;
+        ip = i;
+        expiry = System.currentTimeMillis() + ttl * 1000;
+    }
+}
+
+class DNSCache {
+    private int capacity;
+    private LinkedHashMap<String, DNSEntry> cache;
+    private int hits = 0;
+    private int misses = 0;
+
+    DNSCache(int capacity) {
+        this.capacity = capacity;
+        cache = new LinkedHashMap<String, DNSEntry>(capacity, 0.75f, true) {
+            protected boolean removeEldestEntry(Map.Entry<String, DNSEntry> e) {
+                return size() > DNSCache.this.capacity;
+            }
+        };
+        startCleaner();
     }
 
-    public synchronized String checkStock(String productId) {
-        int s = stock.getOrDefault(productId, 0);
-        return s + " units available";
-    }
+    public synchronized String resolve(String domain) {
+        long start = System.nanoTime();
+        DNSEntry e = cache.get(domain);
 
-    public synchronized String purchaseItem(String productId, int userId) {
-        int s = stock.getOrDefault(productId, 0);
-        if (s > 0) {
-            stock.put(productId, s - 1);
-            return "Success, " + (s - 1) + " units remaining";
-        } else {
-            LinkedHashMap<Integer, Integer> queue = waitingList.get(productId);
-            int pos = queue.size() + 1;
-            queue.put(userId, pos);
-            return "Added to waiting list, position #" + pos;
+        if (e != null && e.expiry > System.currentTimeMillis()) {
+            hits++;
+            return "Cache HIT → " + e.ip + " (retrieved in " + ((System.nanoTime() - start) / 1000000.0) + "ms)";
         }
+
+        if (e != null && e.expiry <= System.currentTimeMillis()) {
+            cache.remove(domain);
+        }
+
+        misses++;
+        String ip = queryUpstream(domain);
+        cache.put(domain, new DNSEntry(domain, ip, 300));
+        return "Cache MISS → Query upstream → " + ip + " (TTL: 300s)";
     }
 
-    public static void main(String[] args) {
-        InventorySystem system = new InventorySystem();
-        system.addProduct("IPHONE15_256GB", 100);
+    private String queryUpstream(String domain) {
+        Random r = new Random();
+        return "172.217.14." + (200 + r.nextInt(20));
+    }
 
-        System.out.println(system.checkStock("IPHONE15_256GB"));
-        System.out.println(system.purchaseItem("IPHONE15_256GB", 12345));
-        System.out.println(system.purchaseItem("IPHONE15_256GB", 67890));
+    public String getCacheStats() {
+        int total = hits + misses;
+        double hitRate = total == 0 ? 0 : (hits * 100.0 / total);
+        return "Hit Rate: " + hitRate + "%";
+    }
 
-        for(int i=0;i<100;i++) system.purchaseItem("IPHONE15_256GB", i);
+    private void startCleaner() {
+        Thread t = new Thread(() -> {
+            while (true) {
+                try { Thread.sleep(5000); } catch (Exception e) {}
+                synchronized (this) {
+                    long now = System.currentTimeMillis();
+                    Iterator<Map.Entry<String, DNSEntry>> it = cache.entrySet().iterator();
+                    while (it.hasNext()) {
+                        if (it.next().getValue().expiry <= now) it.remove();
+                    }
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
 
-        System.out.println(system.purchaseItem("IPHONE15_256GB", 99999));
+    public static void main(String[] args) throws Exception {
+        DNSCache dns = new DNSCache(5);
+
+        System.out.println(dns.resolve("google.com"));
+        System.out.println(dns.resolve("google.com"));
+
+        Thread.sleep(301000);
+
+        System.out.println(dns.resolve("google.com"));
+        System.out.println(dns.getCacheStats());
     }
 }
