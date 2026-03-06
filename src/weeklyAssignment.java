@@ -1,79 +1,77 @@
 import java.util.*;
 
-class TokenBucket {
-    int tokens;
-    int maxTokens;
-    long lastRefill;
-    int refillRate;
-
-    TokenBucket(int maxTokens, int refillRate) {
-        this.maxTokens = maxTokens;
-        this.refillRate = refillRate;
-        this.tokens = maxTokens;
-        this.lastRefill = System.currentTimeMillis();
-    }
-
-    synchronized boolean allow() {
-        refill();
-        if (tokens > 0) {
-            tokens--;
-            return true;
-        }
-        return false;
-    }
-
-    void refill() {
-        long now = System.currentTimeMillis();
-        long elapsed = now - lastRefill;
-        int add = (int)(elapsed * refillRate / 3600000.0);
-        if (add > 0) {
-            tokens = Math.min(maxTokens, tokens + add);
-            lastRefill = now;
-        }
-    }
-
-    int remaining() {
-        refill();
-        return tokens;
-    }
-
-    long resetTime() {
-        return lastRefill + 3600000;
-    }
+class TrieNode {
+    HashMap<Character, TrieNode> children = new HashMap<>();
+    boolean end;
 }
 
-class RateLimiter {
-    private HashMap<String, TokenBucket> clients = new HashMap<>();
-    private int limit = 1000;
+class AutocompleteSystem {
+    private TrieNode root = new TrieNode();
+    private HashMap<String, Integer> freq = new HashMap<>();
 
-    synchronized String checkRateLimit(String clientId) {
-        clients.putIfAbsent(clientId, new TokenBucket(limit, limit));
-        TokenBucket bucket = clients.get(clientId);
-        if (bucket.allow()) {
-            return "Allowed (" + bucket.remaining() + " requests remaining)";
-        } else {
-            long retry = (bucket.resetTime() - System.currentTimeMillis()) / 1000;
-            return "Denied (0 requests remaining, retry after " + retry + "s)";
+    public void addQuery(String query) {
+        freq.put(query, freq.getOrDefault(query, 0) + 1);
+        TrieNode node = root;
+        for (char c : query.toCharArray()) {
+            node.children.putIfAbsent(c, new TrieNode());
+            node = node.children.get(c);
+        }
+        node.end = true;
+    }
+
+    private void collect(TrieNode node, String prefix, List<String> res) {
+        if (node.end) res.add(prefix);
+        for (char c : node.children.keySet()) {
+            collect(node.children.get(c), prefix + c, res);
         }
     }
 
-    synchronized String getRateLimitStatus(String clientId) {
-        TokenBucket bucket = clients.get(clientId);
-        if (bucket == null) return "{}";
-        int used = bucket.maxTokens - bucket.remaining();
-        long reset = bucket.resetTime() / 1000;
-        return "{used: " + used + ", limit: " + bucket.maxTokens + ", reset: " + reset + "}";
+    public List<String> search(String prefix) {
+        TrieNode node = root;
+        for (char c : prefix.toCharArray()) {
+            if (!node.children.containsKey(c)) return new ArrayList<>();
+            node = node.children.get(c);
+        }
+
+        List<String> res = new ArrayList<>();
+        collect(node, prefix, res);
+
+        PriorityQueue<String> pq = new PriorityQueue<>(
+                (a, b) -> freq.get(a).equals(freq.get(b)) ? a.compareTo(b) : freq.get(a) - freq.get(b)
+        );
+
+        for (String s : res) {
+            pq.offer(s);
+            if (pq.size() > 10) pq.poll();
+        }
+
+        List<String> ans = new ArrayList<>();
+        while (!pq.isEmpty()) ans.add(pq.poll());
+        Collections.reverse(ans);
+        return ans;
+    }
+
+    public int updateFrequency(String query) {
+        addQuery(query);
+        return freq.get(query);
     }
 
     public static void main(String[] args) {
-        RateLimiter rl = new RateLimiter();
+        AutocompleteSystem ac = new AutocompleteSystem();
 
-        System.out.println(rl.checkRateLimit("abc123"));
-        System.out.println(rl.checkRateLimit("abc123"));
+        ac.addQuery("java tutorial");
+        ac.addQuery("javascript");
+        ac.addQuery("java download");
+        ac.addQuery("java tutorial");
+        ac.addQuery("java tutorial");
 
-        for (int i = 0; i < 1000; i++) rl.checkRateLimit("abc123");
+        List<String> r = ac.search("jav");
+        for (String s : r) {
+            System.out.println(s + " (" + ac.freq.get(s) + " searches)");
+        }
 
-        System.out.println(rl.checkRateLimit("abc123"));
-        System.out.println(rl.getRateLimitStatus("abc123"));
+        System.out.println("Frequency: " + ac.updateFrequency("java 21 features"));
+        System.out.println("Frequency: " + ac.updateFrequency("java 21 features"));
+        System.out.println("Frequency: " + ac.updateFrequency("java 21 features"));
     }
 }
