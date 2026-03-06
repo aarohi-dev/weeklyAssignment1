@@ -1,56 +1,42 @@
 import java.util.*;
 
-class UsernameSystem {
-    private HashMap<String, Integer> usernameToId = new HashMap<>();
-    private HashMap<String, Integer> attempts = new HashMap<>();
-    private int idCounter = 1;
+class InventorySystem {
+    private HashMap<String, Integer> stock = new HashMap<>();
+    private HashMap<String, LinkedHashMap<Integer, Integer>> waitingList = new HashMap<>();
 
-    public boolean checkAvailability(String username) {
-        attempts.put(username, attempts.getOrDefault(username, 0) + 1);
-        return !usernameToId.containsKey(username);
+    public void addProduct(String productId, int count) {
+        stock.put(productId, count);
+        waitingList.put(productId, new LinkedHashMap<>());
     }
 
-    public void register(String username) {
-        if (!usernameToId.containsKey(username)) {
-            usernameToId.put(username, idCounter++);
-        }
+    public synchronized String checkStock(String productId) {
+        int s = stock.getOrDefault(productId, 0);
+        return s + " units available";
     }
 
-    public List<String> suggestAlternatives(String username) {
-        List<String> list = new ArrayList<>();
-        for (int i = 1; i <= 5; i++) {
-            String s = username + i;
-            if (!usernameToId.containsKey(s)) list.add(s);
+    public synchronized String purchaseItem(String productId, int userId) {
+        int s = stock.getOrDefault(productId, 0);
+        if (s > 0) {
+            stock.put(productId, s - 1);
+            return "Success, " + (s - 1) + " units remaining";
+        } else {
+            LinkedHashMap<Integer, Integer> queue = waitingList.get(productId);
+            int pos = queue.size() + 1;
+            queue.put(userId, pos);
+            return "Added to waiting list, position #" + pos;
         }
-        String alt = username.replace("_", ".");
-        if (!usernameToId.containsKey(alt)) list.add(alt);
-        return list;
-    }
-
-    public String getMostAttempted() {
-        String res = "";
-        int max = 0;
-        for (String k : attempts.keySet()) {
-            if (attempts.get(k) > max) {
-                max = attempts.get(k);
-                res = k;
-            }
-        }
-        return res + " (" + max + " attempts)";
     }
 
     public static void main(String[] args) {
-        UsernameSystem system = new UsernameSystem();
+        InventorySystem system = new InventorySystem();
+        system.addProduct("IPHONE15_256GB", 100);
 
-        system.register("john_doe");
+        System.out.println(system.checkStock("IPHONE15_256GB"));
+        System.out.println(system.purchaseItem("IPHONE15_256GB", 12345));
+        System.out.println(system.purchaseItem("IPHONE15_256GB", 67890));
 
-        System.out.println(system.checkAvailability("john_doe"));
-        System.out.println(system.checkAvailability("jane_smith"));
+        for(int i=0;i<100;i++) system.purchaseItem("IPHONE15_256GB", i);
 
-        System.out.println(system.suggestAlternatives("john_doe"));
-
-        for(int i=0;i<10543;i++) system.checkAvailability("admin");
-
-        System.out.println(system.getMostAttempted());
+        System.out.println(system.purchaseItem("IPHONE15_256GB", 99999));
     }
 }
