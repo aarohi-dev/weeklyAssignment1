@@ -1,77 +1,81 @@
 import java.util.*;
 
-class TrieNode {
-    HashMap<Character, TrieNode> children = new HashMap<>();
-    boolean end;
+class ParkingSpot {
+    String plate;
+    long entry;
+    int status;
 }
 
-class AutocompleteSystem {
-    private TrieNode root = new TrieNode();
-    private HashMap<String, Integer> freq = new HashMap<>();
+class ParkingLot {
+    private ParkingSpot[] table;
+    private int size;
+    private int occupied = 0;
+    private int totalProbes = 0;
+    private int operations = 0;
+    private int[] hourCount = new int[24];
 
-    public void addQuery(String query) {
-        freq.put(query, freq.getOrDefault(query, 0) + 1);
-        TrieNode node = root;
-        for (char c : query.toCharArray()) {
-            node.children.putIfAbsent(c, new TrieNode());
-            node = node.children.get(c);
-        }
-        node.end = true;
+    ParkingLot(int n) {
+        size = n;
+        table = new ParkingSpot[n];
+        for (int i = 0; i < n; i++) table[i] = new ParkingSpot();
     }
 
-    private void collect(TrieNode node, String prefix, List<String> res) {
-        if (node.end) res.add(prefix);
-        for (char c : node.children.keySet()) {
-            collect(node.children.get(c), prefix + c, res);
-        }
+    private int hash(String plate) {
+        return Math.abs(plate.hashCode()) % size;
     }
 
-    public List<String> search(String prefix) {
-        TrieNode node = root;
-        for (char c : prefix.toCharArray()) {
-            if (!node.children.containsKey(c)) return new ArrayList<>();
-            node = node.children.get(c);
+    public String parkVehicle(String plate) {
+        int idx = hash(plate);
+        int probes = 0;
+        while (table[idx].status == 1) {
+            idx = (idx + 1) % size;
+            probes++;
         }
-
-        List<String> res = new ArrayList<>();
-        collect(node, prefix, res);
-
-        PriorityQueue<String> pq = new PriorityQueue<>(
-                (a, b) -> freq.get(a).equals(freq.get(b)) ? a.compareTo(b) : freq.get(a) - freq.get(b)
-        );
-
-        for (String s : res) {
-            pq.offer(s);
-            if (pq.size() > 10) pq.poll();
-        }
-
-        List<String> ans = new ArrayList<>();
-        while (!pq.isEmpty()) ans.add(pq.poll());
-        Collections.reverse(ans);
-        return ans;
+        table[idx].plate = plate;
+        table[idx].entry = System.currentTimeMillis();
+        table[idx].status = 1;
+        occupied++;
+        totalProbes += probes;
+        operations++;
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        hourCount[hour]++;
+        return "Assigned spot #" + idx + " (" + probes + " probes)";
     }
 
-    public int updateFrequency(String query) {
-        addQuery(query);
-        return freq.get(query);
+    public String exitVehicle(String plate) {
+        int idx = hash(plate);
+        while (table[idx].status != 0) {
+            if (table[idx].status == 1 && table[idx].plate.equals(plate)) {
+                long duration = System.currentTimeMillis() - table[idx].entry;
+                table[idx].status = 2;
+                occupied--;
+                double hours = duration / 3600000.0;
+                double fee = hours * 5.5;
+                return "Spot #" + idx + " freed, Duration: " + String.format("%.2f", hours) + "h, Fee: $" + String.format("%.2f", fee);
+            }
+            idx = (idx + 1) % size;
+        }
+        return "Vehicle not found";
     }
 
-    public static void main(String[] args) {
-        AutocompleteSystem ac = new AutocompleteSystem();
+    public String getStatistics() {
+        double occ = (occupied * 100.0) / size;
+        double avgProbes = operations == 0 ? 0 : (double) totalProbes / operations;
+        int peak = 0;
+        for (int i = 1; i < 24; i++) if (hourCount[i] > hourCount[peak]) peak = i;
+        return "Occupancy: " + String.format("%.0f", occ) + "%, Avg Probes: " + String.format("%.2f", avgProbes) + ", Peak Hour: " + peak + "-" + (peak + 1);
+    }
 
-        ac.addQuery("java tutorial");
-        ac.addQuery("javascript");
-        ac.addQuery("java download");
-        ac.addQuery("java tutorial");
-        ac.addQuery("java tutorial");
+    public static void main(String[] args) throws Exception {
+        ParkingLot lot = new ParkingLot(500);
 
-        List<String> r = ac.search("jav");
-        for (String s : r) {
-            System.out.println(s + " (" + ac.freq.get(s) + " searches)");
-        }
+        System.out.println(lot.parkVehicle("ABC-1234"));
+        System.out.println(lot.parkVehicle("ABC-1235"));
+        System.out.println(lot.parkVehicle("XYZ-9999"));
 
-        System.out.println("Frequency: " + ac.updateFrequency("java 21 features"));
-        System.out.println("Frequency: " + ac.updateFrequency("java 21 features"));
-        System.out.println("Frequency: " + ac.updateFrequency("java 21 features"));
+        Thread.sleep(2000);
+
+        System.out.println(lot.exitVehicle("ABC-1234"));
+        System.out.println(lot.getStatistics());
     }
 }
