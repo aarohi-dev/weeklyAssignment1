@@ -1,111 +1,97 @@
 import java.util.*;
 
-class Transaction {
-    int id;
-    int amount;
-    String merchant;
-    String account;
-    long time;
-
-    Transaction(int id,int amount,String merchant,String account,long time){
+class VideoData{
+    String id;
+    String content;
+    VideoData(String id,String content){
         this.id=id;
-        this.amount=amount;
-        this.merchant=merchant;
-        this.account=account;
-        this.time=time;
+        this.content=content;
     }
 }
 
-class TransactionAnalyzer {
-
-    List<int[]> findTwoSum(List<Transaction> t,int target){
-        HashMap<Integer,Transaction> map=new HashMap<>();
-        List<int[]> res=new ArrayList<>();
-        for(Transaction tr:t){
-            int comp=target-tr.amount;
-            if(map.containsKey(comp)){
-                res.add(new int[]{map.get(comp).id,tr.id});
-            }
-            map.put(tr.amount,tr);
-        }
-        return res;
+class LRUCache<K,V> extends LinkedHashMap<K,V>{
+    int capacity;
+    LRUCache(int capacity){
+        super(capacity,0.75f,true);
+        this.capacity=capacity;
     }
-
-    List<int[]> findTwoSumTimeWindow(List<Transaction> t,int target,long window){
-        HashMap<Integer,Transaction> map=new HashMap<>();
-        List<int[]> res=new ArrayList<>();
-        for(Transaction tr:t){
-            Iterator<Map.Entry<Integer,Transaction>> it=map.entrySet().iterator();
-            while(it.hasNext()){
-                Map.Entry<Integer,Transaction> e=it.next();
-                if(tr.time-e.getValue().time>window) it.remove();
-            }
-            int comp=target-tr.amount;
-            if(map.containsKey(comp)){
-                res.add(new int[]{map.get(comp).id,tr.id});
-            }
-            map.put(tr.amount,tr);
-        }
-        return res;
+    protected boolean removeEldestEntry(Map.Entry<K,V> e){
+        return size()>capacity;
     }
+}
 
-    List<List<Integer>> findKSum(List<Transaction> t,int k,int target){
-        List<List<Integer>> res=new ArrayList<>();
-        int[] arr=new int[t.size()];
-        for(int i=0;i<t.size();i++) arr[i]=t.get(i).amount;
-        Arrays.sort(arr);
-        ksum(arr,0,k,target,new ArrayList<>(),res);
-        return res;
-    }
+class MultiLevelCache{
+    private LRUCache<String,VideoData> L1=new LRUCache<>(10000);
+    private LRUCache<String,VideoData> L2=new LRUCache<>(100000);
+    private HashMap<String,VideoData> L3=new HashMap<>();
+    private HashMap<String,Integer> access=new HashMap<>();
 
-    void ksum(int[] arr,int start,int k,int target,List<Integer> cur,List<List<Integer>> res){
-        if(k==0 && target==0){
-            res.add(new ArrayList<>(cur));
-            return;
-        }
-        if(k==0) return;
-        for(int i=start;i<arr.length;i++){
-            cur.add(arr[i]);
-            ksum(arr,i+1,k-1,target-arr[i],cur,res);
-            cur.remove(cur.size()-1);
+    private int l1Hit=0,l2Hit=0,l3Hit=0;
+
+    MultiLevelCache(){
+        for(int i=1;i<=200000;i++){
+            String id="video_"+i;
+            L3.put(id,new VideoData(id,"data_"+i));
         }
     }
 
-    List<String> detectDuplicates(List<Transaction> t){
-        HashMap<String,Set<String>> map=new HashMap<>();
-        List<String> res=new ArrayList<>();
-        for(Transaction tr:t){
-            String key=tr.amount+"_"+tr.merchant;
-            map.putIfAbsent(key,new HashSet<>());
-            map.get(key).add(tr.account);
+    public VideoData getVideo(String id){
+        if(L1.containsKey(id)){
+            l1Hit++;
+            access.put(id,access.getOrDefault(id,0)+1);
+            return L1.get(id);
         }
-        for(String k:map.keySet()){
-            if(map.get(k).size()>1){
-                res.add(k+" "+map.get(k));
-            }
+
+        if(L2.containsKey(id)){
+            l2Hit++;
+            VideoData v=L2.get(id);
+            access.put(id,access.getOrDefault(id,0)+1);
+            if(access.get(id)>2) L1.put(id,v);
+            return v;
         }
-        return res;
+
+        if(L3.containsKey(id)){
+            l3Hit++;
+            VideoData v=L3.get(id);
+            access.put(id,1);
+            L2.put(id,v);
+            return v;
+        }
+
+        return null;
+    }
+
+    public void invalidate(String id){
+        L1.remove(id);
+        L2.remove(id);
+        L3.remove(id);
+        access.remove(id);
+    }
+
+    public void getStatistics(){
+        int total=l1Hit+l2Hit+l3Hit;
+        if(total==0) total=1;
+
+        double l1Rate=100.0*l1Hit/total;
+        double l2Rate=100.0*l2Hit/total;
+        double l3Rate=100.0*l3Hit/total;
+
+        System.out.println("L1 Hit Rate: "+l1Rate+"%");
+        System.out.println("L2 Hit Rate: "+l2Rate+"%");
+        System.out.println("L3 Hit Rate: "+l3Rate+"%");
+        System.out.println("Overall Requests: "+total);
     }
 
     public static void main(String[] args){
-        List<Transaction> list=new ArrayList<>();
-        list.add(new Transaction(1,500,"StoreA","acc1",0));
-        list.add(new Transaction(2,300,"StoreB","acc2",900000));
-        list.add(new Transaction(3,200,"StoreC","acc3",1800000));
-        list.add(new Transaction(4,500,"StoreA","acc2",2000000));
+        MultiLevelCache cache=new MultiLevelCache();
 
-        TransactionAnalyzer ta=new TransactionAnalyzer();
+        cache.getVideo("video_123");
+        cache.getVideo("video_123");
+        cache.getVideo("video_123");
 
-        List<int[]> two=ta.findTwoSum(list,500);
-        for(int[] p:two) System.out.println(Arrays.toString(p));
+        cache.getVideo("video_999");
+        cache.getVideo("video_999");
 
-        List<int[]> twoWindow=ta.findTwoSumTimeWindow(list,500,3600000);
-        for(int[] p:twoWindow) System.out.println(Arrays.toString(p));
-
-        List<List<Integer>> ksum=ta.findKSum(list,3,1000);
-        for(List<Integer> l:ksum) System.out.println(l);
-
-        List<String> dup=ta.detectDuplicates(list);
-        for(String s:dup) System.out.println(s);
+        cache.getStatistics();
     }
 }
